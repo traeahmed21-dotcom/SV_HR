@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'services/notification_service.dart';
+import 'services/attendance_reminder_service.dart';
 import 'services/language_service.dart';
 import 'services/translations.dart';
 import 'config/api_config.dart';
@@ -109,6 +110,9 @@ void main() async {
 
   // تهيئة ApiConfig وجلب الرابط المحول
   await ApiConfig.initialize();
+
+  // إعادة جدولة تذكيرات موعد البصمة بعد تهيئة API لتحديث بيانات الوردية
+  await AttendanceReminderService.rescheduleFromStored();
 
   // التحقق من وجود جلسة مسجلة مسبقاً (Remember Me)
   final prefs = await SharedPreferences.getInstance();

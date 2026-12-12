@@ -29,27 +29,47 @@ class EmployeeChatsScreen extends StatefulWidget {
   State<EmployeeChatsScreen> createState() => _EmployeeChatsScreenState();
 }
 
-class _EmployeeChatsScreenState extends State<EmployeeChatsScreen> {
+class _EmployeeChatsScreenState extends State<EmployeeChatsScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   List<ChatConversationSummary> _conversations = [];
   bool _isLoading = true;
   String? _error;
   Timer? _pollTimer;
-  int _lastUnreadCount = 0;
+
+  /// تتبع عدد الرسائل غير المقروءة لكل محادثة لمنع إرسال إشعار متكرر
+  /// لنفس المحادثة إلا عند وصول رسالة جديدة فعلياً.
+  final Map<int, int> _lastUnreadByConversation = {};
+
+  /// حالة دورة حياة التطبيق الحالية
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadConversations();
     _startPolling();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+  }
+
+  /// هل التطبيق في الخلفية حالياً؟ (لا يظهر على الشاشة)
+  bool get _isAppInBackground =>
+      _lifecycleState == AppLifecycleState.paused ||
+      _lifecycleState == AppLifecycleState.hidden ||
+      _lifecycleState == AppLifecycleState.detached;
 
   Future<void> _loadConversations({bool silent = false}) async {
     if (!silent && mounted) {
@@ -65,31 +85,23 @@ class _EmployeeChatsScreenState extends State<EmployeeChatsScreen> {
         widget.employeeId,
       );
 
-      final unreadCount =
-          conversations.fold<int>(0, (sum, item) => sum + item.unreadCount);
-      if (silent &&
-          mounted &&
-          unreadCount > _lastUnreadCount &&
-          conversations.any((item) => item.unreadCount > 0)) {
-        final latestUnread =
-            conversations.firstWhere((item) => item.unreadCount > 0);
-        await NotificationService().showChatMessageNotification(
-          title: latestUnread.title,
-          message: latestUnread.lastMessage.isEmpty
-              ? Translations.getText(
-                  'chat_new_message_arrived',
-                  context.read<LanguageService>().currentLocale.languageCode,
-                )
-              : latestUnread.lastMessage,
-        );
+      if (silent && mounted) {
+        await _notifyNewMessages(conversations);
       }
+
+      // تحديث سجل العدادات السابقة لكل محادثة
+      for (final item in conversations) {
+        _lastUnreadByConversation[item.conversationId] = item.unreadCount;
+      }
+      // إزالة المحادثات التي لم تعد موجودة
+      final currentIds = conversations.map((e) => e.conversationId).toSet();
+      _lastUnreadByConversation.removeWhere((id, _) => !currentIds.contains(id));
 
       if (!mounted) return;
       setState(() {
         _conversations = conversations;
         _isLoading = false;
         _error = null;
-        _lastUnreadCount = unreadCount;
       });
     } catch (e) {
       if (!mounted) return;
@@ -97,6 +109,37 @@ class _EmployeeChatsScreenState extends State<EmployeeChatsScreen> {
         _isLoading = false;
         _error = e.toString();
       });
+    }
+  }
+
+  /// إرسال إشعار فقط للمحادثات التي زاد عدد رسائلها غير المقروءة فعلياً.
+  /// يتم استخدام معرف المحادثة كمعرف للإشعار حتى يتم تحديثه بدلاً من
+  /// تراكم إشعارات متعددة لنفس المحادثة.
+  ///
+  /// لا تُرسل الإشعارات إلا عندما يكون التطبيق في الخلفية، لتجنب ظهور
+  /// إشعار داخل التطبيق بينما المستخدم يتفاعل معه (مثل تفعيل إشعارات البصمة).
+  Future<void> _notifyNewMessages(
+    List<ChatConversationSummary> conversations,
+  ) async {
+    // لا تُظهر إشعارات الدردشة وأثناء استخدام التطبيق
+    if (!_isAppInBackground) return;
+
+    final lang = context.read<LanguageService>().currentLocale.languageCode;
+
+    for (final item in conversations) {
+      if (item.unreadCount <= 0) continue;
+
+      final previous = _lastUnreadByConversation[item.conversationId] ?? 0;
+      // إرسال إشعار فقط عندما يزداد العدد فعلياً (رسالة جديدة)
+      if (item.unreadCount <= previous) continue;
+
+      await NotificationService().showChatMessageNotification(
+        id: NotificationService.chatNotificationBaseId + item.conversationId,
+        title: item.title,
+        message: item.lastMessage.isEmpty
+            ? Translations.getText('chat_new_message_arrived', lang)
+            : item.lastMessage,
+      );
     }
   }
 

@@ -32,6 +32,8 @@ import 'task_creator_screen.dart';
 import 'employee_mobile_devices_screen.dart';
 import 'attendance_reports_screen.dart';
 import 'attendance_processing_screen.dart';
+import 'admin_dashboard_screen.dart';
+import 'attendance_map_screen.dart';
 import '../widgets/responsive_center.dart';
 import '../widgets/ads_slider.dart';
 import '../widgets/app_notice_banner.dart';
@@ -1574,6 +1576,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ];
 
         final adminActions = <Widget>[
+          if (widget.employeeData?.canManageUsers == true)
+            _buildActionCard(
+              title: Translations.getText('admin_dashboard_title', lang),
+              icon: Icons.insights_rounded,
+              color: scheme.secondary,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminDashboardScreen(
+                    clientId: widget.employeeData!.clientID,
+                  ),
+                ),
+              ),
+            ),
           if (showApprovalsCard)
             _buildActionCard(
               title: Translations.getText('approvals', lang),
@@ -1630,6 +1646,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (_) => AttendanceProcessingScreen(
+                    clientId: widget.employeeData!.clientID,
+                  ),
+                ),
+              ),
+            ),
+          if (widget.employeeData?.canManageUsers == true)
+            _buildActionCard(
+              title: Translations.getText('attendance_map_title', lang),
+              icon: Icons.map_rounded,
+              color: scheme.secondary,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AttendanceMapScreen(
                     clientId: widget.employeeData!.clientID,
                   ),
                 ),

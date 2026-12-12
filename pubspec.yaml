@@ -41,6 +41,10 @@ dependencies:
   
   # Location services
   geolocator: ^10.1.0
+
+  # Maps (Leaflet-style interactive map with OpenStreetMap tiles)
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
   
   # Biometric authentication
   local_auth: ^2.1.8
@@ -49,6 +53,8 @@ dependencies:
   
   # Local notifications
   flutter_local_notifications: ^19.2.1
+  # Timezone data required for scheduling notifications at a specific time
+  timezone: ^0.10.0
   
   # Internationalization and date formatting
   intl:

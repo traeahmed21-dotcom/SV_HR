@@ -27,6 +27,40 @@ class ApiService {
 
   static String? lastEmployeeShiftMessage;
 
+  // #region debug-point A:attendance-map-timeout
+  static const String _attendanceMapDebugUrl =
+      'http://192.168.1.184:7777/event';
+  static const String _attendanceMapDebugSessionId =
+      'attendance-map-timeout';
+
+  static void _reportAttendanceMapDebug(
+    String hypothesisId,
+    String location,
+    String message,
+    Map<String, dynamic> data,
+  ) {
+    unawaited(() async {
+      try {
+        await http
+            .post(
+              Uri.parse(_attendanceMapDebugUrl),
+              headers: {'Content-Type': 'application/json'},
+              body: json.encode({
+                'sessionId': _attendanceMapDebugSessionId,
+                'runId': 'pre-fix',
+                'hypothesisId': hypothesisId,
+                'location': location,
+                'msg': '[DEBUG] $message',
+                'data': data,
+                'ts': DateTime.now().millisecondsSinceEpoch,
+              }),
+            )
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }());
+  }
+  // #endregion
+
   // #region debug-point shared:chat-image-debug
   static const String _chatImageDebugUrl = 'http://192.168.1.168:7777/event';
   static const String _chatImageDebugSessionId = 'chat-image-upload';
@@ -2129,6 +2163,159 @@ class ApiService {
     } catch (e) {
       _log('💥 خطأ في getCompanyHolidaysInRange: $e');
       return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAdminDashboardOverview(
+    int clientId, {
+    int days = 30,
+    bool includeExpired = true,
+  }) async {
+    try {
+      final uri = Uri.parse(
+              '${ApiConfig.baseUrl}/api/$clientId/admin-dashboard/overview')
+          .replace(queryParameters: {
+        'days': days.toString(),
+        'includeExpired': includeExpired ? 'true' : 'false',
+      });
+      _log('🚀 جلب لوحة انتهاء الوثائق...');
+      _log('🔗 URL: $uri');
+
+      final response = await http
+          .get(uri, headers: ApiConfig.headers)
+          .timeout(const Duration(seconds: 25));
+
+      _log('📡 Response Status Code: ${response.statusCode}');
+      if (response.statusCode != 200) {
+        return {
+          'Success': false,
+          'Message': 'فشل في تحميل لوحة الوثائق',
+          'Data': <String, dynamic>{},
+        };
+      }
+
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      return {
+        'Success': false,
+        'Message': 'استجابة غير متوقعة',
+        'Data': <String, dynamic>{},
+      };
+    } catch (e) {
+      _log('💥 خطأ في getAdminDashboardOverview: $e');
+      return {
+        'Success': false,
+        'Message': 'خطأ في الاتصال',
+        'Data': <String, dynamic>{},
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> renewExpiryItem(
+    int clientId, {
+    required String type,
+    required int id,
+    required String endDate,
+    String? startDate,
+  }) async {
+    try {
+      final uri = Uri.parse(
+          '${ApiConfig.baseUrl}/api/$clientId/admin-dashboard/renew');
+      _log('🚀 تجديد تاريخ...');
+      _log('🔗 URL: $uri');
+
+      final body = {
+        'Type': type,
+        'Id': id,
+        'EndDate': endDate,
+      };
+      if (startDate != null && startDate.isNotEmpty) {
+        body['StartDate'] = startDate;
+      }
+
+      final response = await http
+          .post(
+            uri,
+            headers: {...ApiConfig.headers, 'Content-Type': 'application/json'},
+            body: json.encode(body),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      _log('📡 Response Status Code: ${response.statusCode}');
+      if (response.statusCode != 200) {
+        return {'Success': false, 'Message': 'فشل في التحديث'};
+      }
+
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return {'Success': false, 'Message': 'استجابة غير متوقعة'};
+    } catch (e) {
+      _log('💥 خطأ في renewExpiryItem: $e');
+      return {'Success': false, 'Message': 'خطأ في الاتصال'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAttendanceMap(
+    int clientId, {
+    String? from,
+    String? to,
+    String? employeeId,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      final query = <String, String>{};
+      if (from != null && from.isNotEmpty) query['from'] = from;
+      if (to != null && to.isNotEmpty) query['to'] = to;
+      if (employeeId != null && employeeId.isNotEmpty) query['emp'] = employeeId;
+
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/api/$clientId/attendance-map',
+      ).replace(queryParameters: query.isEmpty ? null : query);
+
+      _log('🗺️ جلب بيانات خريطة البصمات...');
+      _log('🔗 URL: $uri');
+      // #region debug-point A:request-start
+      _reportAttendanceMapDebug('A', 'ApiService.getAttendanceMap', 'request started', {
+        'uri': uri.path,
+        'from': from,
+        'to': to,
+      });
+      // #endregion
+
+      final response = await http
+          .get(uri, headers: ApiConfig.headers)
+          .timeout(const Duration(seconds: 30));
+
+      // #region debug-point A:request-response
+      _reportAttendanceMapDebug('A', 'ApiService.getAttendanceMap', 'response received', {
+        'statusCode': response.statusCode,
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+        'bodyLength': response.bodyBytes.length,
+      });
+      // #endregion
+      _log('📡 Response Status Code: ${response.statusCode}');
+      if (response.statusCode != 200) {
+        return {
+          'Success': false,
+          'Message': 'فشل في جلب بيانات الخريطة (${response.statusCode})'
+        };
+      }
+
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return {'Success': false, 'Message': 'استجابة غير متوقعة'};
+    } catch (e) {
+      // #region debug-point A:request-error
+      _reportAttendanceMapDebug('A', 'ApiService.getAttendanceMap', 'request failed', {
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+        'errorType': e.runtimeType.toString(),
+        'error': e.toString(),
+      });
+      // #endregion
+      _log('💥 خطأ في getAttendanceMap: $e');
+      return {'Success': false, 'Message': 'خطأ في الاتصال: $e'};
     }
   }
 

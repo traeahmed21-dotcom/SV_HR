@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  أيقونة صغيرة للإشعارات (Small Icon).
+  يتطلبها نظام أندرويد أن تكون أحادية اللون على خلفية شفافة حتى لا تظهر
+  بشكل غير واضحة (يحوّل النظام أيقونة الإشعار إلى قناع ألفا).
+  الشكل يرمز لشعار SmartVision (جسر بصري) مع نغمة جرس الإشعار.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,18 C10,12 14,9 24,9 C34,9 38,12 38,18 L38,26 C38,32 34,35 24,35 C14,35 10,32 10,26 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20,37 C20,39.2 21.8,41 24,41 C26.2,41 28,39.2 28,37 L20,37 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,5 C22.3,5 21,6.3 21,8 L27,8 C27,6.3 25.7,5 24,5 Z" />
+</vector>

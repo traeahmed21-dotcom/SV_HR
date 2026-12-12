@@ -33,6 +33,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- جدولة إشعارات بتوقيت دقيق (تذكير موعد البصمة).
+         USE_EXACT_ALARM: تُمنح تلقائياً على أندرويد 13+ فتضمن وصول الإشعار
+         في وقته تماماً دون تأخير من نظام توفير الطاقة (Doze).
+         SCHEDULE_EXACT_ALARM: تُستخدم على أندرويد 12 ويُطلب منحها يدوياً. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- استثناء التطبيق من تحسين البطارية: بدونه يؤجّل أندرويد (Doze/App
+         Standby Bucket) الإشعارات المجدولة في الخلفية فلا تصل إلا عند فتح
+         التطبيق. يُطلب من المستخدم عند تفعيل تذكير موعد البصمة. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission
@@ -105,6 +115,21 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- مستقبلات إشعارات الجدولة (flutter_local_notifications) -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
             
         <!-- FileProvider لحل مشكلة FileUriExposedException -->
         <provider
