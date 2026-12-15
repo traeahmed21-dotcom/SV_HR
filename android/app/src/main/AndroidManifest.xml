@@ -17,15 +17,20 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     
-    <!-- أذونات التخزين -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    
-    <!-- أذونات الملفات والمرفقات -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- أذونات التخزين: مقتصرة على أندرويد 12 وأقدم (maxSdkVersion).
+         على أندرويد 13+ لا نحتاج أي إذن تخزين لأن:
+         - اختيار المرفقات يتم عبر منتقي النظام (Photo Picker / SAF) الذي
+           يمنح إذناً للملف المختار فقط.
+         - حفظ وفتح المرفقات يتم داخل مجلدات التطبيق الخاصة عبر FileProvider.
+         وبناءً على ذلك أُزيلت أذونات READ_MEDIA_IMAGES و READ_MEDIA_VIDEO
+         و READ_MEDIA_AUDIO و MANAGE_EXTERNAL_STORAGE (سياسة جوجل بلاي
+         للصور والفيديو + سياسة الوصول إلى جميع الملفات). لا تُعِد إضافتها. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     
     <!-- أذونات فتح الملفات -->
     

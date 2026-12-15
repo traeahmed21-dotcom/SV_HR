@@ -4,12 +4,12 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/request.dart' as request_models;
 import '../models/api_models.dart' as api_models;
 import '../services/api_service.dart';
 import '../services/approval_permission_service.dart';
+import '../services/permission_service.dart';
 import '../config/api_config.dart';
 import '../widgets/attachments_widget.dart';
 import 'package:provider/provider.dart';
@@ -3392,9 +3392,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       print(
           '📋 SQL Query: SELECT FileName, FileContent, FileType, FileSize FROM RequestAttachments WHERE ID = @AttachmentID AND RequestID = @RequestID');
 
-      // طلب إذن الكتابة
-      final status = await Permission.storage.request();
-      if (!status.isGranted) {
+      // طلب إذن التخزين (لا يُطلب على أندرويد 10+ لأن الحفظ يتم داخل مجلد
+      // التطبيق الخاص - راجع PermissionService)
+      final hasStoragePermission =
+          await PermissionService.requestStoragePermission(context);
+      if (!hasStoragePermission) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(Translations.getText('write_permission_required', lang)),
