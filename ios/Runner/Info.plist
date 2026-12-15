@@ -101,6 +101,12 @@
 		<!-- Minimum iOS Version (must match IPHONEOS_DEPLOYMENT_TARGET / Podfile) -->
 		<key>MinimumOSVersion</key>
 		<string>15.5</string>
+		<!-- Diagnostics: اجعل مجلد ملفات التطبيق ظاهراً في تطبيق "الملفات" -->
+		<!-- حتى يتمكن المستخدم من فتح flutter_launch_log.txt بدون كمبيوتر -->
+		<key>UIFileSharingEnabled</key>
+		<true/>
+		<key>LSSupportsOpeningDocumentsInPlace</key>
+		<true/>
 		<!-- Device Orientation -->
 		<key>UIRequiresFullScreen</key>
 		<false/>
