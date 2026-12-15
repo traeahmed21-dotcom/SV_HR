@@ -10,16 +10,13 @@ import CoreLocation
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     
-    // Register for remote notifications
+    // Register the notification-center delegate only.
+    // لا نطلب أذونات الإشعارات هنا: طلبها يتم من جهة Flutter عبر
+    // flutter_local_notifications (NotificationService.initialize) بعد إقلاع
+    // الواجهة، وتكرار الطلب هنا يجعل نافذة الأذونات تظهر في توقيت غير مناسب
+    // ويضيف عملاً غير ضروري في مسار الإقلاع.
     UNUserNotificationCenter.current().delegate = self
-    application.registerForRemoteNotifications()
-    
-    // Request notification permissions
-    UNUserNotificationCenter.current().requestAuthorization(
-      options: [.alert, .sound, .badge],
-      completionHandler: { _, _ in }
-    )
-    
+
     // Configure background app refresh
     application.setMinimumBackgroundFetchInterval(UIApplication.backgroundFetchIntervalMinimum)
     

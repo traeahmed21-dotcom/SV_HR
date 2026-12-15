@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/login_screen.dart';
@@ -18,10 +17,6 @@ import 'screens/app_shell.dart';
 import 'package:url_strategy/url_strategy.dart';
 import 'widgets/app_update_gate.dart';
 
-const bool _enableRemoteDebugTelemetry = true;
-const String _debugServerUrl = 'http://192.168.1.163:7777/event';
-const String _debugSessionId = 'camera-login-biometrics';
-
 const AudioSessionOptions _walkieAudioSessionOptions =
     AudioSessionOptions.communication(
   android: AndroidAudioSessionConfiguration(
@@ -35,101 +30,89 @@ const AudioSessionOptions _walkieAudioSessionOptions =
   ),
 );
 
-// #region debug-point A:reporting-helper
-Future<void> _reportDebugEvent(
-  String hypothesisId,
-  String location,
-  String msg, {
-  Map<String, dynamic>? data,
-}) async {
-  if (!_enableRemoteDebugTelemetry) return;
-  try {
-    await http.post(
-      Uri.parse(_debugServerUrl),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'sessionId': _debugSessionId,
-        'runId': 'pre-fix',
-        'hypothesisId': hypothesisId,
-        'location': location,
-        'msg': '[DEBUG] $msg',
-        'data': data ?? const {},
-        'ts': DateTime.now().millisecondsSinceEpoch,
-      }),
-    );
-  } catch (_) {}
-}
-// #endregion
-
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await LiveKitClient.initialize(
-    initialAudioSessionOptions: _walkieAudioSessionOptions,
-  );
-  await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+  // ملاحظة مهمة (إصلاح تعطل الإقلاع على أجهزة iPhone):
+  // لا نُهيّئ أي خدمة تعتمد على الشبكة أو على أجهزة النظام (الصوت/المكالمات)
+  // قبل عرض أول إطار. سابقاً كانت تهيئة محرك الصوت (LiveKit / AudioManager)
+  // تُنتظر قبل runApp، وقد "تتعلّق" أحياناً على بعض أجهزة iOS (عندما يحجز
+  // تطبيق آخر جلسة الصوت، أو مع بعض أجهزة البلوتوث، أو عند وجود مكالمة)،
+  // فلا يُرسم أول إطار خلال مهلة نظام iOS (~20 ثانية)، فيقتل النظام التطبيق
+  // ويظهر للمستخدم أنه "يفتح ثم يُغلق فوراً". لذلك نؤجّل كل التهيئة البطيئة
+  // إلى _bootstrapServices() بعد عرض أول إطار.
 
   FlutterError.onError = (FlutterErrorDetails details) {
-    // #region debug-point A:flutter-error
-    _reportDebugEvent(
-      'A',
-      'main.dart:FlutterError.onError',
-      'Flutter framework error captured',
-      data: {
-        'exception': details.exceptionAsString(),
-        'library': details.library,
-        'context': details.context?.toDescription(),
-      },
-    );
-    // #endregion
     FlutterError.presentError(details);
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    // #region debug-point A:platform-error
-    _reportDebugEvent(
-      'A',
-      'main.dart:PlatformDispatcher.onError',
-      'Platform dispatcher error captured',
-      data: {
-        'error': error.toString(),
-        'stackHead': stack.toString().split('\n').take(6).join('\n'),
-      },
-    );
-    // #endregion
+    if (kDebugMode) print('❌ خطأ غير معالج: $error');
     return false;
   };
-
-  // تهيئة خدمة الإشعارات
-  await NotificationService().initialize();
 
   // تحسين تجربة الويب: إزالة # من الروابط
   if (kIsWeb) {
     setPathUrlStrategy();
   }
 
-  // تهيئة ApiConfig وجلب الرابط المحول
-  await ApiConfig.initialize();
-
-  // إعادة جدولة تذكيرات موعد البصمة بعد تهيئة API لتحديث بيانات الوردية
-  await AttendanceReminderService.rescheduleFromStored();
-
-  // التحقق من وجود جلسة مسجلة مسبقاً (Remember Me)
-  final prefs = await SharedPreferences.getInstance();
-  final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
-  final String? userDataJson = prefs.getString('user_data');
-
+  // التحقق من وجود جلسة مسجلة مسبقاً (Remember Me) — قراءة محلية سريعة فقط.
+  // نغلّفها بـ try/catch حتى لا يمنع أي فشل غير متوقع (نادر) الوصول إلى runApp،
+  // لأن أي استثناء قبل runApp يعني عدم ظهور أي إطار إطلاقاً.
   api_models.EmployeeData? savedUser;
-  if (isLoggedIn && userDataJson != null) {
-    try {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
+    final String? userDataJson = prefs.getString('user_data');
+    if (isLoggedIn && userDataJson != null) {
       final Map<String, dynamic> userMap = json.decode(userDataJson);
       savedUser = api_models.EmployeeData.fromJson(userMap);
-    } catch (e) {
-      if (kDebugMode) print('❌ خطأ في تحميل بيانات المستخدم المحفوظة: $e');
     }
+  } catch (e) {
+    if (kDebugMode) print('❌ خطأ في تحميل بيانات المستخدم المحفوظة: $e');
   }
 
+  // عرض الواجهة فوراً قبل أي عمل شبكي أو انتظار لأذونات النظام.
+  // مهم: كان كود سابق يُنتظر فيه الاتصال بالشبكة (ApiConfig + جلب الوردية)
+  // ونافذة أذونات الإشعارات قبل runApp، فيتجاوز زمن الإقلاع مهلة نظام iOS
+  // (~20 ثانية) فيقتل التطبيق، ويظهر للمستخدم أنه "يفتح ثم يُغلق فوراً".
   runApp(MyApp(savedUser: savedUser));
+
+  // مهام التهيئة البطيئة تُنفّذ بعد عرض أول إطار حتى لا تعطّل الإقلاع
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _bootstrapServices();
+  });
+}
+
+/// تهيئة الخدمات التي تعتمد على الشبكة أو تنتظر رد المستخدم على نافذة الأذونات.
+/// تُنفّذ بعد عرض أول إطار حتى لا تُعطّل الإقلاع أو تتجاوز مهلة نظام iOS.
+Future<void> _bootstrapServices() async {
+  // تهيئة محرك الصوت/المكالمات — مع مهلة أمان حتى لا تتعلّق أبداً
+  try {
+    await LiveKitClient.initialize(
+      initialAudioSessionOptions: _walkieAudioSessionOptions,
+    ).timeout(const Duration(seconds: 5));
+    await AudioManager.instance
+        .setSpeakerOutputPreferred(true, force: true)
+        .timeout(const Duration(seconds: 5));
+  } catch (e) {
+    if (kDebugMode) print('⚠️ فشل تهيئة محرك الصوت: $e');
+  }
+
+  // تهيئة خدمة الإشعارات (تنتظر موافقة المستخدم على نافذة الأذونات على iOS)
+  try {
+    await NotificationService().initialize();
+  } catch (_) {}
+
+  // تهيئة ApiConfig وجلب الرابط المحول
+  try {
+    await ApiConfig.initialize();
+  } catch (_) {}
+
+  // إعادة جدولة تذكيرات موعد البصمة (تتصل بالشبكة لجلب الوردية النشطة)
+  try {
+    await AttendanceReminderService.rescheduleFromStored();
+  } catch (_) {}
 }
 
 class MyApp extends StatelessWidget {

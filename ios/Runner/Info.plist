@@ -98,9 +98,9 @@
 		<!-- Firebase Configuration -->
 		<key>FirebaseAppDelegateProxyEnabled</key>
 		<false/>
-		<!-- Minimum iOS Version -->
+		<!-- Minimum iOS Version (must match IPHONEOS_DEPLOYMENT_TARGET / Podfile) -->
 		<key>MinimumOSVersion</key>
-		<string>12.0</string>
+		<string>15.5</string>
 		<!-- Device Orientation -->
 		<key>UIRequiresFullScreen</key>
 		<false/>
