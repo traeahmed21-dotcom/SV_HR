@@ -20,6 +20,26 @@ import '../services/walkie_background_service.dart';
 const String _walkieDebugFallbackUrl = 'http://192.168.1.168:7777/event';
 const String _walkieDebugSessionId = 'walkie-background-audio';
 
+/// إعدادات جلسة الصوت الخاصة بميزة الواكي-توكي.
+///
+/// كانت تُمرَّر سابقاً إلى `LiveKitClient.initialize` عند إقلاع التطبيق (في
+/// main.dart)، وهذا كان يُفعّل جلسة صوت iOS مباشرة بعد الإقلاع. على بعض أجهزة
+/// iPhone كان هذا يفشل على المستوى الناتيف (عندما يحجز تطبيق آخر الميكروفون، أو
+/// مع البلوتوث، أو أثناء مكالمة) فتُنهي iOS التطبيق ويظهر للمستخدم أنه "يفتح ثم
+/// يُغلق على طول". الآن تُستخدم هذه الإعدادات فقط عند اتصال المستخدم بالواكي-توكي.
+const AudioSessionOptions _walkieAudioSessionOptions =
+    AudioSessionOptions.communication(
+  android: AndroidAudioSessionConfiguration(
+    audioMode: AndroidAudioMode.inCommunication,
+    manageAudioFocus: true,
+    focusMode: AndroidAudioFocusMode.gain,
+    streamType: AndroidAudioStreamType.voiceCall,
+    usageType: AndroidAudioAttributesUsageType.voiceCommunication,
+    contentType: AndroidAudioAttributesContentType.speech,
+    forceAudioRouting: true,
+  ),
+);
+
 // #region debug-point A:walkie-reporting-helper
 Future<void> _reportWalkieDebugEvent(
   String hypothesisId,
@@ -690,6 +710,27 @@ class _WalkieTalkieScreenState extends State<WalkieTalkieScreen>
     unawaited(_syncForegroundService());
   }
 
+  /// يضمن تهيئة محرك الصوت/المكالمات (LiveKit) مرة واحدة فقط وبشكل كسول.
+  ///
+  /// مهم: كنا سابقاً نهيّئ LiveKit عند إقلاع التطبيق (في main.dart)، وهذا كان
+  /// يُفعّل جلسة صوت iOS مباشرة بعد الإقلاع. على بعض أجهزة iPhone كان يفشل على
+  /// المستوى الناتيف (تطبيق آخر يحجز الميكروفون، بلوتوث، أو مكالمة جارية) فتُنهي
+  /// iOS التطبيق فوراً. الآن نُهيّئه فقط عند ضغط المستخدم على "اتصال" في
+  /// الواكي-توكي، ومحميّاً بالكامل كي لا يُسقط التطبيق أبداً.
+  static bool _liveKitAudioInitialized = false;
+
+  Future<void> _ensureLiveKitAudioInitialized() async {
+    if (_liveKitAudioInitialized) return;
+    try {
+      await LiveKitClient.initialize(
+        initialAudioSessionOptions: _walkieAudioSessionOptions,
+      ).timeout(const Duration(seconds: 8));
+      _liveKitAudioInitialized = true;
+    } catch (e) {
+      debugPrint('Walkie LiveKit audio init failed (ignored): $e');
+    }
+  }
+
   Future<void> _connectToGroup() async {
     final group = _selectedGroup;
     if (group == null || _isConnecting) return;
@@ -715,6 +756,9 @@ class _WalkieTalkieScreenState extends State<WalkieTalkieScreen>
     });
 
     await _disposeRoom();
+
+    // تهيئة محرك الصوت/المكالمات كسولاً عند الحاجة فقط (لا يُنفّذ عند الإقلاع).
+    await _ensureLiveKitAudioInitialized();
 
     try {
       final token = await ApiService.issueWalkieTalkieToken(

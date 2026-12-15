@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/login_screen.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:livekit_client/livekit_client.dart';
 import 'services/notification_service.dart';
 import 'services/attendance_reminder_service.dart';
 import 'services/language_service.dart';
@@ -16,19 +15,6 @@ import 'models/api_models.dart' as api_models;
 import 'screens/app_shell.dart';
 import 'package:url_strategy/url_strategy.dart';
 import 'widgets/app_update_gate.dart';
-
-const AudioSessionOptions _walkieAudioSessionOptions =
-    AudioSessionOptions.communication(
-  android: AndroidAudioSessionConfiguration(
-    audioMode: AndroidAudioMode.inCommunication,
-    manageAudioFocus: true,
-    focusMode: AndroidAudioFocusMode.gain,
-    streamType: AndroidAudioStreamType.voiceCall,
-    usageType: AndroidAudioAttributesUsageType.voiceCommunication,
-    contentType: AndroidAudioAttributesContentType.speech,
-    forceAudioRouting: true,
-  ),
-);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -87,18 +73,6 @@ void main() async {
 /// تهيئة الخدمات التي تعتمد على الشبكة أو تنتظر رد المستخدم على نافذة الأذونات.
 /// تُنفّذ بعد عرض أول إطار حتى لا تُعطّل الإقلاع أو تتجاوز مهلة نظام iOS.
 Future<void> _bootstrapServices() async {
-  // تهيئة محرك الصوت/المكالمات — مع مهلة أمان حتى لا تتعلّق أبداً
-  try {
-    await LiveKitClient.initialize(
-      initialAudioSessionOptions: _walkieAudioSessionOptions,
-    ).timeout(const Duration(seconds: 5));
-    await AudioManager.instance
-        .setSpeakerOutputPreferred(true, force: true)
-        .timeout(const Duration(seconds: 5));
-  } catch (e) {
-    if (kDebugMode) print('⚠️ فشل تهيئة محرك الصوت: $e');
-  }
-
   // تهيئة خدمة الإشعارات (تنتظر موافقة المستخدم على نافذة الأذونات على iOS)
   try {
     await NotificationService().initialize();
