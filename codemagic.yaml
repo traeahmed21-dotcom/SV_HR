@@ -12,6 +12,40 @@ workflows:
     artifacts:
       - build/ios/iphoneos/*.app
 
+  # المسار الاحترافي للتوزيع: بناء IPA موقّع توقيعاً رسمياً ورفعه إلى TestFlight.
+  # يلغي الحاجة إلى Sideloadly وشهادات Apple ID المجانية (المصدر الحقيقي لمشكلة
+  # "التطبيق يفتح ثم يُغلق فوراً" على أجهزة iPhone).
+  # المتطلبات قبل التشغيل:
+  #   1) حساب Apple Developer مدفوع (لديك حساب لأن التطبيق منشور على App Store).
+  #   2) إنشاء تكامل App Store Connect داخل Codemagic باسم مطابق للأدنى.
+  ios-testflight:
+    name: iOS TestFlight
+    integrations:
+      # غيّر الاسم ليطابق اسم تكامل App Store Connect الذي تُنشئه في Codemagic
+      app_store_connect: mtzhr_asc_key
+    environment:
+      flutter: stable
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.perfectsolutions.mtzhr
+    scripts:
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Get dependencies
+        script: flutter pub get
+      - name: Build signed IPA for TestFlight
+        script: |
+          flutter build ipa --release \
+            --build-number=$CM_BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
   android-release:
     name: Android Release Build
     environment:

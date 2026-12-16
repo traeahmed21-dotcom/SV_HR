@@ -31,7 +31,7 @@ enum NativeDiagnostics {
 }
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -57,13 +57,20 @@ enum NativeDiagnostics {
     // Configure background app refresh
     application.setMinimumBackgroundFetchInterval(UIApplication.backgroundFetchIntervalMinimum)
 
-    NativeDiagnostics.log("registering plugins...")
-    GeneratedPluginRegistrant.register(with: self)
-    NativeDiagnostics.log("plugins registered")
-
+    // ملاحظة: بعد ترحيل دورة حياة UIScene لم يعد تسجيل الإضافات يتم هنا، لأن
+    // FlutterViewController يُنشأ من داخل المشهد (Scene) لا من الـ AppDelegate.
+    // انتقل التسجيل إلى didInitializeImplicitFlutterEngine أدناه.
     let result = super.application(application, didFinishLaunchingWithOptions: launchOptions)
     NativeDiagnostics.log("didFinishLaunching done (result=\(result))")
     return result
+  }
+
+  /// يُستدعى من محرك Flutter بعد إنشاء المحرك الضمني الخاص بمعالج المشهد (Scene).
+  /// هنا نُسجّل الإضافات كما كان يحدث سابقاً في didFinishLaunchingWithOptions.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    NativeDiagnostics.log("registering plugins...")
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    NativeDiagnostics.log("plugins registered")
   }
 
   // Handle remote notification registration
