@@ -261,7 +261,9 @@ class AttendanceReminderService {
     }
 
     final endTime = _endTimeOf(shift);
-    final workDays = shift.workDays.where((d) => d.isWorkDay).map((d) {
+    final workDays = shift.workDays
+        .where((d) => d.isWorkDay && d.dayNumber >= 1 && d.dayNumber <= 7)
+        .map((d) {
       return {
         'dayNumber': d.dayNumber,
         'startTime': _firstNonEmpty([d.workStartTime, startTime]),
@@ -314,8 +316,11 @@ class AttendanceReminderService {
     final workDays = workDaySpecs
         .map((day) => int.tryParse('${day['dayNumber'] ?? ''}'))
         .whereType<int>()
+        .where((d) => d >= 1 && d <= 7)
         .toList();
-    if (workDays.isEmpty) workDays.addAll(legacyWorkDays);
+    if (workDays.isEmpty) {
+      workDays.addAll(legacyWorkDays.where((d) => d >= 1 && d <= 7));
+    }
 
     final checkin = prefs.getBool(_checkinEnabledKey) ?? false;
     final checkout = prefs.getBool(_checkoutEnabledKey) ?? false;

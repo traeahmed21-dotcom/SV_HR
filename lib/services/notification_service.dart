@@ -457,7 +457,9 @@ class NotificationService {
 
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      final workSet = workDays.toSet();
+      // نتحقق من صحة ترقيم الأيام (1 = الأحد ... 7 = السبت)؛ فلو جاءت قيم غير
+      // صالحة لا نُعطّل كل التذكيرات بل نتعامل معها كـ"كل الأيام".
+      final workSet = workDays.where((d) => d >= 1 && d <= 7).toSet();
       // أي وقت أقدم من هذا الحد يُعدّ منتهياً فنُلغيه، وما بينه وبين الآن يُترك
       final graceLimit =
           now.subtract(const Duration(minutes: _reminderGraceMinutes));

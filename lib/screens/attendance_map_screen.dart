@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/retry.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -26,6 +28,21 @@ class AttendanceMapScreen extends StatefulWidget {
 class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
   final MapController _mapController = MapController();
 
+  /// مزوّد مربعات الخريطة مع إعادة المحاولة عند فشل الاتصال.
+  ///
+  /// مزوّد flutter_map الافتراضي يعيد المحاولة فقط عند رمز الحالة 503، ولا
+  /// يعيد المحاولة عند أخطاء الشبكة (ClientException/SocketException) — وهي
+  /// السبب الشائع لظهور الخريطة بخلفية رمادية عند أول تحميل. لذلك نمرّر عميلاً
+  /// يعيد المحاولة عند أي خطأ اتصال.
+  final NetworkTileProvider _tileProvider = NetworkTileProvider(
+    httpClient: RetryClient(
+      http.Client(),
+      retries: 3,
+      whenError: (_, __) => true,
+      delay: (attempt) => Duration(milliseconds: 300 * (attempt + 1)),
+    ),
+  );
+
   bool _loading = false;
   String? _errorMessage;
 
@@ -37,10 +54,20 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
   List<Map<String, dynamic>> _present = [];
   Map<String, dynamic> _summary = {};
 
-  bool _mapReady = false;
   bool _hasFittedOnce = false;
+  bool _mapReady = false;
+  CameraFit? _cameraFit;
   LatLng? _focusedPoint;
   bool _showSiteRadius = false;
+  bool _showFocusRing = true;
+
+  /// الحد الأقصى لتكبير طبقة الخرائط (OpenStreetMap حتى 19).
+  /// أي تكبير أعلى من ذلك يمنع flutter_map من رسم مربعات الخريطة فتظهر خلفية رمادية.
+  static const double _tileMaxZoom = 19;
+
+  /// سقف تكبير «ضبط العرض» حتى لا يتم التركيز المفرط على نطاق صغير جداً،
+  /// ولتبقى الشوارع والمعالم واضحة عند فتح الخريطة.
+  static const double _fitMaxZoom = 17;
 
   String _t(String key) {
     final lang = context.read<LanguageService>().currentLocale.languageCode;
@@ -72,6 +99,13 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    _tileProvider.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -120,13 +154,32 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
       _focusedPoint = null;
     });
 
-    _fitBoundsIfPossible();
+    // إطار العرض المحسوب من البيانات الجديدة (يُمرَّر كضبط ابتدائي للخريطة).
+    _cameraFit = _buildCameraFit();
+
+    // الضبط الابتدائي عند فتح الصفحة يتم عبر MapOptions.initialCameraFit وليس
+    // هنا: استدعاء fitCamera داخل post-frame قبل أول تصميم يتعارض مع حدث تغيّر
+    // المقاس (nonRotatedSizeChange) الذي يُبثّ في post-frame أيضاً بكاميرا قديمة
+    // فيُهجر/يُلغي المربعات المحمّلة فتبقى الخلفية رمادية حتى التحريك.
+    // أما عند تحديث البيانات بعد أن صارت الخريطة مهيّأة، نُعيد الضبط يدوياً.
+    if (_mapReady) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _fitBoundsIfPossible();
+      });
+    }
   }
 
-  void _fitBoundsIfPossible({bool force = false}) {
-    if (!_mapReady) return;
-    if (_hasFittedOnce && !force) return;
+  /// يُستدعى عند جاهزية الخريطة لأول مرة.
+  ///
+  /// الضبط الأول يتم عبر [MapOptions.initialCameraFit]، لذلك نكتفي هنا بتعليم
+  /// أن الخريطة صارت مهيّأة لاستخدام الضبط اليدوي عند تحديث البيانات لاحقاً.
+  void _handleMapReady() {
+    _mapReady = true;
+  }
 
+  /// كل النقاط القابلة للعرض (المواقع + البصمات).
+  List<LatLng> _collectPoints() {
     final points = <LatLng>[];
     for (final s in _sites) {
       final lat = _asDouble(s['Lat']);
@@ -138,19 +191,52 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
       final lng = _asDouble(p['Lng']);
       if (lat != 0 || lng != 0) points.add(LatLng(lat, lng));
     }
+    return points;
+  }
 
-    if (points.isEmpty) return;
+  /// إطار عرض يضم كل النقاط مع سقف تكبير آمن.
+  CameraFit? _buildCameraFit() {
+    final points = _collectPoints();
+    if (points.isEmpty) return null;
+    return CameraFit.coordinates(
+      coordinates: points,
+      padding: const EdgeInsets.all(48),
+      maxZoom: _fitMaxZoom,
+    );
+  }
 
+  /// يضبط الكاميرا لتعرض كل المواقع والبصمات.
+  ///
+  /// يتم تنفيذ الضبط مباشرة إن كانت الخريطة جاهزة، وإلا يُعاد المحاولة بعد
+  /// اكتمال الإطار التالي (لأن الكاميرا لا تكون مهيأة إلا بعد بناء الخريطة).
+  void _fitBoundsIfPossible({bool force = false}) {
+    if (_hasFittedOnce && !force) return;
+
+    final fit = _buildCameraFit();
+    if (fit == null) return;
+
+    if (_applyFit(fit)) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _applyFit(fit);
+    });
+  }
+
+  bool _applyFit(CameraFit fit) {
     try {
-      _mapController.fitCamera(
-        CameraFit.coordinates(
-          coordinates: points,
-          padding: const EdgeInsets.all(48),
-        ),
-      );
+      _mapController.fitCamera(fit);
+      // إجبار تحميل المربعات: في flutter_map 7 لا يُصدر fitCamera حدث تحميل
+      // إذا لم يتغيّر الموضع فعلياً (center+zoom متطابقان مع الحالي)، فتبقى
+      // الخلفية رمادية حتى يحدث تحريك يدوي. لذا نُزحزح التكبير بمقدار ضئيل
+      // جداً لتوليد حدث تحميل، ثم نعيد الضبط للحالة الصحيحة.
+      final cam = _mapController.camera;
+      _mapController.move(cam.center, cam.zoom + 0.0001);
       _hasFittedOnce = true;
+      return true;
     } catch (_) {
-      // تجاهل: قد تكون الخريطة غير مهيأة بعد
+      // الخريطة غير مهيأة بعد
+      return false;
     }
   }
 
@@ -401,13 +487,44 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
         Positioned(
           left: 12,
           top: 12,
-          child: _radiusToggle(scheme),
+          child: _mapOverlayToggles(scheme),
         ),
       ],
     );
   }
 
-  Widget _radiusToggle(ColorScheme scheme) {
+  /// مفاتيح إظهار/إخفاء طبقات الخريطة (نطاق المقر وحلقة تركيز الموظف).
+  Widget _mapOverlayToggles(ColorScheme scheme) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _mapToggleChip(
+          icon: Icons.radar_rounded,
+          label: _t('map_site_radius'),
+          value: _showSiteRadius,
+          onChanged: (v) => setState(() => _showSiteRadius = v),
+          scheme: scheme,
+        ),
+        const SizedBox(height: 8),
+        _mapToggleChip(
+          icon: Icons.center_focus_strong_rounded,
+          label: _t('map_focus_ring'),
+          value: _showFocusRing,
+          onChanged: (v) => setState(() => _showFocusRing = v),
+          scheme: scheme,
+        ),
+      ],
+    );
+  }
+
+  Widget _mapToggleChip({
+    required IconData icon,
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required ColorScheme scheme,
+  }) {
     return Material(
       color: scheme.surface,
       elevation: 2,
@@ -417,10 +534,10 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.radar_rounded, size: 18, color: _siteColor()),
+            Icon(icon, size: 18, color: _siteColor()),
             const SizedBox(width: 6),
             Text(
-              _t('map_site_radius'),
+              label,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -429,9 +546,9 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
             ),
             const SizedBox(width: 4),
             Switch(
-              value: _showSiteRadius,
+              value: value,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: (v) => setState(() => _showSiteRadius = v),
+              onChanged: onChanged,
             ),
           ],
         ),
@@ -584,21 +701,36 @@ class _AttendanceMapScreenState extends State<AttendanceMapScreen> {
       options: MapOptions(
         initialCenter: initialCenter,
         initialZoom: 12,
-        onMapReady: () {
-          _mapReady = true;
-          _fitBoundsIfPossible();
-        },
+        minZoom: 3,
+        // يجب ألا يتجاوز تكبير الكاميرا تكبير طبقة المربعات، وإلا تظهر خلفية رمادية.
+        maxZoom: _tileMaxZoom,
+        // الضبط الابتدائي عبر initialCameraFit لتفادي مشكلة عدم تحميل المربعات
+        // عند أول بناء للخريطة (استدعاء fitCamera في post-frame يتعارض مع حدث
+        // تغيّر المقاس nonRotatedSizeChange فيُلغي المربعات المحمّلة).
+        initialCameraFit: _cameraFit,
+        onMapReady: _handleMapReady,
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-          subdomains: const ['a', 'b', 'c'],
-          userAgentPackageName: 'com.smartvision.mtzhr',
-          maxZoom: 19,
+          // المسار الموحّد لخدمة OpenStreetMap. استخدام النطاقات الفرعية ({s})
+          // أصبح مهملاً لدى OSM وقد يعيد أخطاءً فيفشل تحميل المربعات وتظهر
+          // خلفية رمادية، لذلك نعتمد النطاق الرئيسي مباشرة.
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          // يجب أن يطابق معرّف الحزمة الفعلي للتطبيق (applicationId).
+          userAgentPackageName: 'com.perfectsolutions.mtzhr',
+          tileProvider: _tileProvider,
+          maxZoom: _tileMaxZoom,
+          // تشخيص أي فشل في تحميل مربعات الخريطة (شبكة/سياسة الخادم).
+          errorTileCallback: (tile, error, stackTrace) {
+            debugPrint(
+              '[AttendanceMap] tile ${tile.coordinates.z}/${tile.coordinates.x}'
+              '/${tile.coordinates.y} failed: $error',
+            );
+          },
         ),
         if (circles.isNotEmpty) CircleLayer(circles: circles),
         MarkerLayer(markers: markers),
-        if (_focusedPoint != null)
+        if (_focusedPoint != null && _showFocusRing)
           MarkerLayer(markers: [_buildFocusedMarker(_focusedPoint!)]),
       ],
     );

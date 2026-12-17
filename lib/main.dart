@@ -9,6 +9,7 @@ import 'screens/login_screen.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'services/notification_service.dart';
+import 'services/api_service.dart';
 import 'services/attendance_reminder_service.dart';
 import 'services/language_service.dart';
 import 'services/translations.dart';
@@ -87,7 +88,7 @@ void main() async {
     // مهام التهيئة البطيئة تُنفّذ بعد عرض أول إطار حتى لا تعطّل الإقلاع
     WidgetsBinding.instance.addPostFrameCallback((_) {
       LaunchDiagnostics.log('first frame rendered');
-      _bootstrapServices();
+      _bootstrapServices(savedUser);
     });
   } catch (e, stack) {
     // أي فشل غير متوقع قبل/أثناء runApp: نسجّله ونعرض رسالة واضحة بدل شاشة فارغة.
@@ -193,7 +194,7 @@ Widget _buildErrorApp(String message) {
 
 /// تهيئة الخدمات التي تعتمد على الشبكة أو تنتظر رد المستخدم على نافذة الأذونات.
 /// تُنفّذ بعد عرض أول إطار حتى لا تُعطّل الإقلاع أو تتجاوز مهلة نظام iOS.
-Future<void> _bootstrapServices() async {
+Future<void> _bootstrapServices(api_models.EmployeeData? savedUser) async {
   // تهيئة خدمة الإشعارات (تنتظر موافقة المستخدم على نافذة الأذونات على iOS)
   try {
     await LaunchDiagnostics.log('bootstrap: notifications...');
@@ -210,6 +211,28 @@ Future<void> _bootstrapServices() async {
     await LaunchDiagnostics.log('bootstrap: api config OK');
   } catch (e) {
     await LaunchDiagnostics.log('bootstrap: api config FAILED: $e');
+  }
+
+  // عند فتح التطبيق بجلسة محفوظة ("تذكرني") لا تحدث عملية تسجيل دخول جديدة،
+  // لذلك نُبلّغ السيرفر بها هنا حتى يزيد عدد مرات الدخول ويحدّث آخر دخول للجهاز.
+  if (savedUser != null) {
+    try {
+      await LaunchDiagnostics.log('bootstrap: record device login...');
+      final prefs = await SharedPreferences.getInstance();
+      final deviceUUID = prefs.getString('device_uuid');
+      if (deviceUUID != null && deviceUUID.trim().isNotEmpty) {
+        await ApiService.recordEmployeeMobileDeviceLogin(
+          savedUser.clientID,
+          employeeId: savedUser.employeeID,
+          macAddress: deviceUUID,
+        );
+        await LaunchDiagnostics.log('bootstrap: record device login OK');
+      } else {
+        await LaunchDiagnostics.log('bootstrap: no device_uuid, skipped');
+      }
+    } catch (e) {
+      await LaunchDiagnostics.log('bootstrap: record device login FAILED: $e');
+    }
   }
 
   // إعادة جدولة تذكيرات موعد البصمة (تتصل بالشبكة لجلب الوردية النشطة)

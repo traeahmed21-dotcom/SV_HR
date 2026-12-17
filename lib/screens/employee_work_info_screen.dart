@@ -491,10 +491,8 @@ class _EmployeeWorkInfoScreenState extends State<EmployeeWorkInfoScreen> {
         'sat': 'weekday_saturday',
       };
 
-      if (byName.containsKey(normalized)) {
-        return byName[normalized];
-      }
-
+      // نعتمد رقم اليوم (1 = الأحد ... 7 = السبت) كمصدر أساسي وموثوق؛
+      // فلا نقع في الخطأ إذا كان اسم اليوم المخزَّن غير صحيح (مثل تكرار اسم واحد).
       if (dayNumber >= 1 && dayNumber <= 7) {
         const byNumber = <int, String>{
           1: 'weekday_sunday',
@@ -506,6 +504,10 @@ class _EmployeeWorkInfoScreenState extends State<EmployeeWorkInfoScreen> {
           7: 'weekday_saturday',
         };
         return byNumber[dayNumber];
+      }
+
+      if (byName.containsKey(normalized)) {
+        return byName[normalized];
       }
 
       return null;

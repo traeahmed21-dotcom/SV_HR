@@ -2423,6 +2423,35 @@ class ApiService {
     }
   }
 
+  /// تسجيل دخول الجهاز دون إعادة تسجيل الدخول فعلياً.
+  /// يُستخدم عند فتح التطبيق بجلسة محفوظة (خيار "تذكرني") لزيادة عدد مرات الدخول.
+  static Future<bool> recordEmployeeMobileDeviceLogin(
+    int clientId, {
+    required int employeeId,
+    required String macAddress,
+  }) async {
+    try {
+      final uri = Uri.parse(
+          '${ApiConfig.baseUrl}/api/$clientId/employee-mobile-devices/record-login');
+      final body = {
+        'EmployeeId': employeeId,
+        'MacAddress': macAddress,
+      };
+      final response = await http
+          .post(uri, headers: ApiConfig.headers, body: json.encode(body))
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return false;
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded['Success'] == true;
+      }
+      return false;
+    } catch (e) {
+      _log('💥 خطأ في recordEmployeeMobileDeviceLogin: $e');
+      return false;
+    }
+  }
+
   // تغيير كلمة المرور
   Future<Map<String, dynamic>> changePassword({
     required int clientId,
